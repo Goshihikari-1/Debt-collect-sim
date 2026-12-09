@@ -1,0 +1,1490 @@
+```html
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>미납자 연체방지 시뮬레이터</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #C7B798;
+            color: #23180D;
+            touch-action: pan-y;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .font-serif-kr {
+            font-family: 'Noto Serif KR', serif;
+        }
+
+        /* Reigns 스타일 카드 회전축 (카드 하단 바깥쪽을 중심축으로 부채꼴 회전) */
+        .swipe-card {
+            touch-action: none;
+            will-change: transform;
+            transform-origin: 50% 135% !important;
+            cursor: grab;
+        }
+
+        .swipe-card:active {
+            cursor: grabbing;
+        }
+
+        /* 표정 전환 기본 상태 (평소 무표정) */
+        .expr-happy,
+        .expr-angry {
+            opacity: 0;
+            transition: opacity 0.12s ease;
+        }
+
+        .expr-neutral {
+            opacity: 1;
+            transition: opacity 0.12s ease;
+        }
+
+        /* 왼쪽(온건) 드래그 시 표정 */
+        .show-happy .expr-neutral,
+        .show-happy .expr-angry {
+            opacity: 0;
+        }
+        .show-happy .expr-happy {
+            opacity: 1;
+        }
+
+        /* 오른쪽(강경) 드래그 시 표정 */
+        .show-angry .expr-neutral,
+        .show-angry .expr-happy {
+            opacity: 0;
+        }
+        .show-angry .expr-angry {
+            opacity: 1;
+        }
+
+        /* 카드 등장 애니메이션 */
+        @keyframes cardAppear {
+            from {
+                opacity: 0;
+                transform: scale(0.94) translateY(12px);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
+        }
+
+        .card-enter {
+            animation: cardAppear 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        /* 양피지 질감 및 스타일 */
+        .parchment-paper {
+            background: radial-gradient(circle at 50% 45%, #F8EED6 0%, #EAD7B0 65%, #D9BE8C 100%);
+            box-shadow:
+                0 22px 45px -10px rgba(26, 17, 8, 0.55),
+                inset 0 0 36px rgba(139, 98, 46, 0.32),
+                inset 0 0 0 2px rgba(120, 82, 38, 0.45);
+            touch-action: none;
+            will-change: transform, opacity;
+            transform-origin: 50% 135% !important;
+        }
+
+        @keyframes parchmentDrop {
+            from {
+                opacity: 0;
+                transform: scale(0.92) translateY(16px);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+            }
+        }
+
+        .parchment-enter {
+            animation: parchmentDrop 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between py-6 px-4">
+
+    <!-- 상단 여백 -->
+    <div class="w-full max-w-md h-2"></div>
+
+    <!-- 중앙 메인 카드 스테이지 -->
+    <main id="card-stage" class="w-full max-w-md flex-1 flex flex-col items-center justify-center my-2">
+        <!-- JS 동적 렌더링 -->
+    </main>
+
+    <!-- 하단 컨트롤 (종료 시에만 다시 시작 버튼 노출) -->
+    <footer class="w-full max-w-md min-h-[48px] flex items-center justify-center">
+        <div id="restart-button-wrap" class="hidden w-full">
+            <button type="button" onclick="initGame()"
+                class="w-full py-3.5 px-6 rounded-xl bg-[#3A2816] hover:bg-[#271B0E] active:scale-[0.98] text-[#F5EAD2] font-bold text-base shadow-lg transition-all">
+                처음부터 다시 시작
+            </button>
+        </div>
+    </footer>
+
+    <!-- 경과 기록 양피지 모달 (화면 어디든 드래그 스와이프 가능, 2.5초 후 0.5초 페이드아웃) -->
+    <div id="parchment-modal" class="hidden fixed inset-0 z-40 bg-[#1A1108]/55 backdrop-blur-[2px] flex items-center justify-center px-5 transition-opacity duration-500" style="touch-action: none;">
+        <div id="parchment-card" class="parchment-paper w-full max-w-sm rounded-2xl p-7 sm:p-8 text-center relative border border-[#7C562B]/50">
+            <div class="inline-block px-3 py-0.5 rounded-full bg-[#6E4B23]/15 text-[#5C3A18] text-xs font-extrabold tracking-widest mb-4">
+                경과 기록 · <span id="parchment-char-name">인물</span>
+            </div>
+            <p id="parchment-text" class="font-serif-kr text-lg sm:text-xl font-bold text-[#2A1B0E] leading-relaxed break-keep">
+                결과 내용
+            </p>
+        </div>
+    </div>
+
+    <!-- 우편봉투 힌트 편지지 모달 -->
+    <div id="hint-modal" class="hidden fixed inset-0 z-50 bg-[#140D06]/70 backdrop-blur-[3px] flex items-center justify-center px-5 transition-opacity duration-300" style="touch-action: none;">
+        <div id="hint-paper-card" class="parchment-paper w-full max-w-sm rounded-2xl p-6 sm:p-7 text-left relative border-2 border-[#6E4B23]/60">
+            <div class="flex items-center justify-center border-b border-[#6E4B23]/30 pb-3 mb-4">
+                <span class="text-sm font-black tracking-widest text-[#3A2816]">담당자 중계표</span>
+            </div>
+            <p id="hint-content-text" class="font-serif-kr text-[15px] sm:text-base font-semibold text-[#2A1B0E] leading-[1.75] whitespace-pre-line break-keep">
+                힌트 내용
+            </p>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. 캐릭터 데이터 및 로우폴리(Low-Poly) SVG 일러스트 + 시나리오 트리
+        // =========================================================================
+        const CHARACTERS = {
+            park: {
+                id: 'park',
+                name: '박사장',
+                avatarSvg: `
+                    <svg viewBox="0 0 400 400" class="w-full h-full block">
+                        <!-- 로얄 블루 배경 -->
+                        <rect width="400" height="400" fill="#18519E"/>
+                        
+                        <!-- 의상: 짙은 올리브 셔츠 & 앞치마 & 어깨 수건 -->
+                        <polygon points="45,400 72,332 145,312 200,335 255,312 328,332 355,400" fill="#463D31"/>
+                        <polygon points="200,335 255,312 328,332 355,400 200,400" fill="#52483A"/>
+                        <polygon points="158,282 140,312 178,338 200,320" fill="#362F25"/>
+                        <polygon points="242,282 260,312 222,338 200,320" fill="#41392E"/>
+                        <!-- 검은 앞치마 -->
+                        <polygon points="103,318 118,314 128,400 108,400" fill="#1C1915"/>
+                        <polygon points="116,378 284,378 288,400 112,400" fill="#231F1B"/>
+                        <!-- 오른쪽 어깨 접힌 흰색 수건 -->
+                        <polygon points="270,304 314,312 316,400 258,400" fill="#DDD7C5"/>
+                        <polygon points="288,307 302,310 296,400 280,400" fill="#C7C0AC"/>
+                        <polygon points="302,310 314,312 316,400 296,400" fill="#E8E3D3"/>
+
+                        <!-- 목 (좌우 명암 분할) -->
+                        <polygon points="162,265 200,265 200,378 158,315" fill="#E6956B"/>
+                        <polygon points="200,265 238,265 242,315 200,378" fill="#F4A87E"/>
+                        <polygon points="162,268 200,285 238,268 200,298" fill="#C97852" opacity="0.5"/>
+
+                        <!-- 귀 -->
+                        <polygon points="136,182 118,188 122,218 140,224" fill="#E6956B"/>
+                        <polygon points="264,182 282,188 278,218 260,224" fill="#F4A87E"/>
+
+                        <!-- 얼굴 윤곽 (좌우 명암 분할) -->
+                        <polygon points="200,82 142,102 135,180 144,254 200,286" fill="#F2A479"/>
+                        <polygon points="200,82 258,102 265,180 256,254 200,286" fill="#F8B58D"/>
+
+                        <!-- 턱 수염 음영 -->
+                        <polygon points="164,264 200,272 236,264 222,280 200,286 178,280" fill="#BD9A82" opacity="0.75"/>
+
+                        <!-- 머리카락 & 새치 -->
+                        <polygon points="200,66 154,74 126,102 140,104 200,88" fill="#464A4F"/>
+                        <polygon points="200,66 232,72 240,84 252,78 274,102 200,88" fill="#5D6268"/>
+                        <polygon points="126,144 142,150 140,185 129,182" fill="#464A4F"/>
+                        <polygon points="127,164 141,168 140,175 128,171" fill="#A9B0B8"/>
+                        <polygon points="274,144 258,150 260,185 271,182" fill="#5D6268"/>
+                        <polygon points="273,164 259,168 260,175 272,171" fill="#C4CBD2"/>
+
+                        <!-- 검은 헤어밴드 (두건) -->
+                        <polygon points="200,84 138,100 124,120 122,146 138,158 172,140 200,136" fill="#23211E"/>
+                        <polygon points="200,84 262,100 276,120 278,146 262,158 228,140 200,136" fill="#2F2C28"/>
+                        <polygon points="200,122 132,135 138,158 172,140 200,136" fill="#322F2B"/>
+                        <polygon points="200,122 268,135 262,158 228,140 200,136" fill="#3E3B36"/>
+
+                        <!-- 이마 주름 & 코 음영 -->
+                        <path d="M174,149 Q200,145 226,149" fill="none" stroke="#D17B54" stroke-width="2"/>
+                        <path d="M180,156 Q200,153 220,156" fill="none" stroke="#D17B54" stroke-width="1.8"/>
+                        <polygon points="200,175 193,218 200,222" fill="#E38E63"/>
+                        <polygon points="200,175 207,218 200,222" fill="#F29F74"/>
+
+                        <!-- 팔자주름 -->
+                        <path d="M178,225 Q169,237 169,250" fill="none" stroke="#CE7952" stroke-width="2"/>
+                        <path d="M222,225 Q231,237 231,250" fill="none" stroke="#CE7952" stroke-width="2"/>
+
+                        <!-- [표정 1] 평소 무표정 -->
+                        <g class="expr-neutral">
+                            <polygon points="150,172 162,163 189,168 187,175 162,171" fill="#2C2B29"/>
+                            <polygon points="250,172 238,163 211,168 213,175 238,171" fill="#363532"/>
+                            <ellipse cx="171" cy="187" rx="7" ry="3.2" fill="#1B1918"/>
+                            <circle cx="173" cy="186" r="1.3" fill="#FFFFFF"/>
+                            <ellipse cx="229" cy="187" rx="7" ry="3.2" fill="#1B1918"/>
+                            <circle cx="231" cy="186" r="1.3" fill="#FFFFFF"/>
+                            <path d="M159,202 Q172,207 185,202" fill="none" stroke="#D58059" stroke-width="1.8"/>
+                            <path d="M215,202 Q228,207 241,202" fill="none" stroke="#D58059" stroke-width="1.8"/>
+                            <polygon points="174,239 184,230 197,230 197,236 184,237 174,244" fill="#8C7667"/>
+                            <polygon points="226,239 216,230 203,230 203,236 216,237 226,244" fill="#9B8474"/>
+                            <path d="M181,246 Q200,240 219,246" fill="none" stroke="#B8564B" stroke-width="3" stroke-linecap="round"/>
+                        </g>
+
+                        <!-- [표정 2] 온건 드래그 시 웃는 표정 -->
+                        <g class="expr-happy">
+                            <path d="M151,169 Q170,160 188,167" fill="none" stroke="#2C2B29" stroke-width="5" stroke-linecap="round"/>
+                            <path d="M249,169 Q230,160 212,167" fill="none" stroke="#363532" stroke-width="5" stroke-linecap="round"/>
+                            <path d="M161,189 Q171,180 181,189" fill="none" stroke="#1B1918" stroke-width="3.5" stroke-linecap="round"/>
+                            <path d="M219,189 Q229,180 239,189" fill="none" stroke="#1B1918" stroke-width="3.5" stroke-linecap="round"/>
+                            <ellipse cx="155" cy="212" rx="11" ry="6" fill="#E87A6A" opacity="0.35"/>
+                            <ellipse cx="245" cy="212" rx="11" ry="6" fill="#E87A6A" opacity="0.35"/>
+                            <polygon points="173,236 184,228 197,228 197,234 184,235 173,240" fill="#8C7667"/>
+                            <polygon points="227,236 216,228 203,228 203,234 216,235 227,240" fill="#9B8474"/>
+                            <path d="M179,242 Q200,258 221,242 Z" fill="#FFFFFF" stroke="#B8564B" stroke-width="2.5" stroke-linejoin="round"/>
+                        </g>
+
+                        <!-- [표정 3] 강경 드래그 시 성난 표정 -->
+                        <g class="expr-angry">
+                            <polygon points="150,163 164,160 191,175 188,181 162,168" fill="#1F1E1C"/>
+                            <polygon points="250,163 236,160 209,175 212,181 238,168" fill="#292724"/>
+                            <ellipse cx="171" cy="188" rx="7.5" ry="4.5" fill="#FFFFFF"/>
+                            <circle cx="172" cy="188" r="3.2" fill="#1B1918"/>
+                            <ellipse cx="229" cy="188" rx="7.5" ry="4.5" fill="#FFFFFF"/>
+                            <circle cx="228" cy="188" r="3.2" fill="#1B1918"/>
+                            <polygon points="174,238 184,229 197,229 197,235 184,236 174,243" fill="#8C7667"/>
+                            <polygon points="226,238 216,229 203,229 203,235 216,236 226,243" fill="#9B8474"/>
+                            <polygon points="180,251 190,242 210,242 220,251 210,248 190,248" fill="#7A241E" stroke="#B8564B" stroke-width="2"/>
+                        </g>
+
+                        <!-- 팔각형 하프림 안경 -->
+                        <g>
+                            <line x1="130" y1="180" x2="148" y2="195" stroke="#242220" stroke-width="4.5" stroke-linecap="round"/>
+                            <line x1="270" y1="180" x2="252" y2="195" stroke="#242220" stroke-width="4.5" stroke-linecap="round"/>
+                            <polygon points="148,195 156,189 186,189 193,196 186,214 156,214" fill="#FFFFFF" opacity="0.22"/>
+                            <polygon points="252,195 244,189 214,189 207,196 214,214 244,214" fill="#FFFFFF" opacity="0.22"/>
+                            <polyline points="148,195 156,214 186,214 193,196" fill="none" stroke="#8C9298" stroke-width="3" stroke-linejoin="round"/>
+                            <polyline points="252,195 244,214 214,214 207,196" fill="none" stroke="#8C9298" stroke-width="3" stroke-linejoin="round"/>
+                            <polyline points="148,195 156,189 186,189 193,196" fill="none" stroke="#242220" stroke-width="4.5" stroke-linejoin="round"/>
+                            <polyline points="252,195 244,189 214,189 207,196" fill="none" stroke="#242220" stroke-width="4.5" stroke-linejoin="round"/>
+                            <path d="M193,196 Q200,192 207,196" fill="none" stroke="#242220" stroke-width="4.5" stroke-linecap="round"/>
+                        </g>
+                    </svg>
+                `,
+                nodes: {
+                    start: {
+                        situation: '상습 체납자, 오늘이 납기이나 역시나 아무런 연락이 없다.',
+                        left: {
+                            label: '일반 미납안내 문자를 남긴다.',
+                            consequence: '아무런 반응 없이 당일 미납되었고, 결국 최종 납기마저 또다시 경과했다.',
+                            nextNode: 'stage2_soft'
+                        },
+                        right: {
+                            label: '전화를 해서 오늘이 납기임을 안내한다.',
+                            consequence: '"어련히 알아서 내는데 왜 전화질이냐"며 신경질을 냈다.',
+                            nextNode: 'stage2_hard'
+                        }
+                    },
+                    stage2_soft: {
+                        situation: '문자만 보낸 사이 최종 납기가 지나 약관상 단전 대상이 되었다. 가게는 여전히 밤마다 불을 밝히고 있다.',
+                        left: {
+                            label: '단전 예고 문자를 보낸다.',
+                            consequence: '단전 당일, 협력사가 전화하니 "문자 받은 적 없다"며 발뺌하고 단전을 거부했다.',
+                            nextNode: 'stage3_evade'
+                        },
+                        right: {
+                            label: '현장 방문, 단전예고를 가게 앞에 게시한다.',
+                            consequence: '"엄연히 영업중인 가게에 손님들 다 보는데 뭐하는 짓이냐"며 강력히 항의했다.',
+                            nextNode: 'stage3_clash'
+                        }
+                    },
+                    stage2_hard: {
+                        situation: '전화 통화 후 적반하장으로 나오더니 결국 최종 납기마저 넘겼다. 약관상 단전 대상이다.',
+                        left: {
+                            label: '단전 예고 문자를 보낸다.',
+                            consequence: '전화를 의도적으로 피하더니, 정작 단전 당일에는 협력사에게 문자를 못 봤다고 둘러댔다.',
+                            nextNode: 'stage3_evade'
+                        },
+                        right: {
+                            label: '현장 방문, 단전예고를 가게 앞에 게시한다.',
+                            consequence: '가게 주인이 뛰쳐나와 "영업 방해로 고소하겠다"며 고성을 질렀다.',
+                            nextNode: 'stage3_clash'
+                        }
+                    },
+                    stage3_evade: {
+                        situation: '몇 번의 단전예고와 유예 끝에 단전일 당일이 되었다. 주인은 연락두절이지만 저녁마다 영업하는 흔적이 보인다.',
+                        left: {
+                            label: '안내문을 봉투에 넣어 문 앞에 붙이고 돌아간다.',
+                            consequence: '단전 예정일이 지났음에도 아무 조치가 없자 체납자의 태도가 더욱 수동적으로 변했다.',
+                            nextNode: 'stage4_after_delay'
+                        },
+                        right: {
+                            label: '협력사에게 즉시 단전을 지시한다.',
+                            consequence: '가게 전기가 끊기자 그날 밤 고객센터와 당직자에게 난리를 쳤고, 다음날 급히 재공급 요청 및 경위서를 작성했다.',
+                            nextNode: 'stage4_after_cutoff'
+                        }
+                    },
+                    stage3_clash: {
+                        situation: '현장 항의 이후에도 입금은 없었다. 드디어 단전일 당일, 주인은 전화를 받지 않고 가게 문은 닫혀 있다.',
+                        left: {
+                            label: '안내문만 문 앞에 붙이고 한 번 더 유예한다.',
+                            consequence: '또다시 넘어가 주자 주인은 "다음 달에도 안 끊겠지"라며 배짱을 부리기 시작했다.',
+                            nextNode: 'stage4_after_delay'
+                        },
+                        right: {
+                            label: '협력사에게 단전을 지시한다.',
+                            consequence: '단전 직후 주인이 본사 민원실에 폭언 민원을 넣었고, 다음날 상급자에게 불려가 경위서를 제출했다.',
+                            nextNode: 'stage4_after_cutoff'
+                        }
+                    },
+                    stage4_after_cutoff: {
+                        situation: '재공급 조건으로 약속했던 분할 납부 기한이 오늘이다. 주인이 다시 전화를 걸어 사정을 봐달라고 읍소한다.',
+                        left: {
+                            label: '이번 한 번만 말일까지 다시 미뤄준다.',
+                            consequence: '다음 날 바로 연락이 두절되었고, 악순환이 처음부터 다시 시작되었다.',
+                            nextNode: null
+                        },
+                        right: {
+                            label: '약속대로 미납 시 다음날 재단전을 강행한다.',
+                            consequence: '결국 더는 버티지 못하고 밀린 요금 전액을 입금했다.',
+                            nextNode: null
+                        }
+                    },
+                    stage4_after_delay: {
+                        situation: '결국 3개월째 요금이 누적되었다. 주인은 이제 문자조차 읽지 않는 것 같다.',
+                        left: {
+                            label: '법적조치 예고 공문을 발송하고 규정에 맞게 7일 더 기다려본다.',
+                            consequence: '가게는 폐업 신고 후 야반도주했고, 요금은 대손 처리되었다.',
+                            nextNode: null
+                        },
+                        right: {
+                            label: '단전 예고로 문자밖에 보내지 않았지만 우선 낮 동안 단전을 시도한다.',
+                            consequence: '영업 중 단전 위기에 놀란 주인이 현장에서 즉시 카드 결제로 완납했다.',
+                            nextNode: null
+                        }
+                    }
+                },
+                hintPool: [
+                    {
+                        type: 'negative',
+                        text: '• 신용조회 결과 시중 은행 및 2금융권 대출이 다수 확인되었다.\n• 현장 방문 결과 점심·저녁 시간대 모두 가게에 손님이 거의 없었다.'
+                    },
+                    {
+                        type: 'positive',
+                        text: '• 신용조회 결과 연체 이력은 반복되나 고정 매입처 결제는 정상 유지되고 있다.\n• 현장 방문 결과 홀 테이블은 한산했지만 주방 쪽에서 포장 용기를 계속 접고 있었다.'
+                    }
+                ]
+            },
+            kim: {
+                id: 'kim',
+                name: '김주택',
+                avatarSvg: `
+                    <svg viewBox="0 0 400 400" class="w-full h-full block">
+                        <!-- 짙은 적갈색 배경 -->
+                        <rect width="400" height="400" fill="#9E2D06"/>
+
+                        <!-- 의상 -->
+                        <polygon points="36,400 58,334 115,318 285,318 342,334 364,400" fill="#2A2622"/>
+                        <polygon points="200,318 285,318 342,334 364,400 200,400" fill="#34302B"/>
+                        <polygon points="138,284 118,314 158,348 200,336" fill="#231F1C"/>
+                        <polygon points="262,284 282,314 242,348 200,336" fill="#2F2B27"/>
+                        <polygon points="164,328 200,342 236,328 224,400 176,400" fill="#46423D"/>
+                        <line x1="200" y1="342" x2="200" y2="400" stroke="#78726A" stroke-width="3"/>
+                        <rect x="195" y="366" width="10" height="14" rx="2" fill="#9A9389"/>
+                        <!-- 베이지 패딩 조끼 -->
+                        <polygon points="88,318 122,308 164,344 166,400 72,400" fill="#8C7B65"/>
+                        <polygon points="312,318 278,308 236,344 234,400 328,400" fill="#9E8C75"/>
+                        <polygon points="122,308 164,344 146,356 108,324" fill="#A6957E"/>
+                        <polygon points="278,308 236,344 254,356 292,324" fill="#B5A48C"/>
+                        <line x1="82" y1="368" x2="164" y2="368" stroke="#6E5F4D" stroke-width="2.5"/>
+                        <line x1="236" y1="368" x2="318" y2="368" stroke="#7A6A56" stroke-width="2.5"/>
+
+                        <!-- 목 -->
+                        <polygon points="165,272 200,272 200,344 160,318" fill="#E3936B"/>
+                        <polygon points="200,272 235,272 240,318 200,344" fill="#F2A67E"/>
+
+                        <!-- 귀 -->
+                        <polygon points="136,184 118,192 123,222 141,226" fill="#E3936B"/>
+                        <polygon points="264,184 282,192 277,222 259,226" fill="#F2A67E"/>
+
+                        <!-- 얼굴 윤곽 -->
+                        <polygon points="200,112 142,126 135,186 146,258 200,286" fill="#EE9E75"/>
+                        <polygon points="200,112 258,126 265,186 254,258 200,286" fill="#F6B089"/>
+
+                        <!-- 머리카락 -->
+                        <polygon points="134,158 118,168 128,180 120,192 138,188" fill="#464A4F"/>
+                        <polygon points="138,224 126,238 138,242 132,254 146,246" fill="#464A4F"/>
+                        <polygon points="266,158 282,168 272,180 280,192 262,188" fill="#686E75"/>
+                        <polygon points="262,224 274,238 262,242 268,254 254,246" fill="#686E75"/>
+                        <polygon points="145,124 156,144 166,128 176,146 188,126 202,138 216,122 248,136 256,122" fill="#4E5359"/>
+
+                        <!-- 회갈색 골지 비니 -->
+                        <polygon points="200,64 148,80 128,118 126,154 144,142 174,124 200,120" fill="#4B3E33"/>
+                        <polygon points="200,64 252,80 272,118 274,154 256,142 226,124 200,120" fill="#5D4E41"/>
+                        <polygon points="200,98 134,114 126,154 144,142 174,124 200,120" fill="#41352B"/>
+                        <polygon points="200,98 266,114 274,154 256,142 226,124 200,120" fill="#524438"/>
+                        <line x1="154" y1="110" x2="150" y2="136" stroke="#352B23" stroke-width="2.5"/>
+                        <line x1="176" y1="103" x2="174" y2="124" stroke="#352B23" stroke-width="2.5"/>
+                        <line x1="224" y1="103" x2="226" y2="124" stroke="#42362C" stroke-width="2.5"/>
+                        <line x1="246" y1="110" x2="250" y2="136" stroke="#42362C" stroke-width="2.5"/>
+
+                        <!-- 주름 및 코 -->
+                        <path d="M172,148 Q200,145 228,148" fill="none" stroke="#C9754E" stroke-width="2"/>
+                        <path d="M178,155 Q200,153 222,155" fill="none" stroke="#C9754E" stroke-width="1.8"/>
+                        <polygon points="200,174 192,222 200,226" fill="#DF8960"/>
+                        <polygon points="200,174 208,222 200,226" fill="#EE9B72"/>
+                        <path d="M176,226 Q164,242 162,262" fill="none" stroke="#C9754E" stroke-width="2.2"/>
+                        <path d="M224,226 Q236,242 238,262" fill="none" stroke="#C9754E" stroke-width="2.2"/>
+
+                        <!-- [표정 1] 평소 근심 어린 표정 -->
+                        <g class="expr-neutral">
+                            <polygon points="152,172 166,164 190,164 189,170 166,170" fill="#2B2623"/>
+                            <polygon points="248,172 234,164 210,164 211,170 234,170" fill="#36302C"/>
+                            <ellipse cx="171" cy="186" rx="7" ry="4" fill="#FFFFFF"/>
+                            <circle cx="172" cy="186" r="3.2" fill="#1B1817"/>
+                            <ellipse cx="229" cy="186" rx="7" ry="4" fill="#FFFFFF"/>
+                            <circle cx="228" cy="186" r="3.2" fill="#1B1817"/>
+                            <path d="M158,198 Q171,204 184,198" fill="none" stroke="#C9754E" stroke-width="1.8"/>
+                            <path d="M216,198 Q229,204 242,198" fill="none" stroke="#C9754E" stroke-width="1.8"/>
+                            <path d="M180,248 Q200,243 220,248" fill="none" stroke="#B55A49" stroke-width="3" stroke-linecap="round"/>
+                        </g>
+
+                        <!-- [표정 2] 온건 드래그 시 연한 미소 -->
+                        <g class="expr-happy">
+                            <path d="M153,170 Q171,162 189,168" fill="none" stroke="#2B2623" stroke-width="4.5" stroke-linecap="round"/>
+                            <path d="M247,170 Q229,162 211,168" fill="none" stroke="#36302C" stroke-width="4.5" stroke-linecap="round"/>
+                            <path d="M162,187 Q171,180 180,187" fill="none" stroke="#1B1817" stroke-width="3.2" stroke-linecap="round"/>
+                            <path d="M220,187 Q229,180 238,187" fill="none" stroke="#1B1817" stroke-width="3.2" stroke-linecap="round"/>
+                            <path d="M181,245 Q200,255 219,245" fill="none" stroke="#B55A49" stroke-width="3" stroke-linecap="round"/>
+                        </g>
+
+                        <!-- [표정 3] 강경 드래그 시 슬픈 표정 -->
+                        <g class="expr-angry">
+                            <polygon points="150,178 164,167 190,160 189,166 165,173" fill="#2B2623"/>
+                            <polygon points="250,178 236,167 210,160 211,166 235,173" fill="#36302C"/>
+                            <ellipse cx="171" cy="187" rx="7" ry="4" fill="#FFFFFF"/>
+                            <circle cx="172" cy="188" r="3.2" fill="#1B1817"/>
+                            <ellipse cx="229" cy="187" rx="7" ry="4" fill="#FFFFFF"/>
+                            <circle cx="228" cy="188" r="3.2" fill="#1B1817"/>
+                            <ellipse cx="164" cy="193" rx="3" ry="2" fill="#A8E1FF" opacity="0.85"/>
+                            <ellipse cx="236" cy="193" rx="3" ry="2" fill="#A8E1FF" opacity="0.85"/>
+                            <path d="M180,253 Q200,241 220,253" fill="none" stroke="#B55A49" stroke-width="3" stroke-linecap="round"/>
+                        </g>
+                    </svg>
+                `,
+                nodes: {
+                    start: {
+                        situation: '기초생활수급 대상 독거노인 세대. 2개월째 전기요금이 미납되어 전류제한 안내 대상이 되었다.',
+                        left: {
+                            label: '복지 연계 안내문과 함께 유예 문자를 발송한다.',
+                            consequence: '며칠 뒤 떨리는 목소리로 전화가 걸려와 "연금 나오면 꼭 내겠다"며 사정을 설명했다.',
+                            nextNode: 'stage2_soft'
+                        },
+                        right: {
+                            label: '규정에 따라 전류제한 예고서를 발송한다.',
+                            consequence: '예고서 발송 후에도 입금이나 회신이 전혀 없이 기한을 넘겼다.',
+                            nextNode: 'stage2_hard'
+                        }
+                    },
+                    stage2_soft: {
+                        situation: '연금 수령일이 지났지만 아직 입금이 확인되지 않았다. 전산상 전류제한 집행 기한이 도래했다.',
+                        left: {
+                            label: '방문 상담 전화를 걸어 분할 납부를 안내한다.',
+                            consequence: '전화를 받자마자 죄송하다며 울먹이면서 말일까지 기다려 달라고 부탁했다.',
+                            nextNode: 'stage3_defer'
+                        },
+                        right: {
+                            label: '현장 방문을 통해 계량기 상태와 거주 여부를 확인한다.',
+                            consequence: '현관문 틈으로 인기척은 느껴지지만 끝내 문을 열어주지 않았다.',
+                            nextNode: 'stage3_visit'
+                        }
+                    },
+                    stage2_hard: {
+                        situation: '전류제한 예고 기한이 만료되었다. 복지 사각지대 우려가 있으나 장기 미납 상태가 지속되고 있다.',
+                        left: {
+                            label: '전류제한 대신 복지 지원 안내문을 현관에 부착한다.',
+                            consequence: '안내문을 확인한 듯 다음 날 주민센터 사회복지사에게 문의 전화가 들어왔다.',
+                            nextNode: 'stage3_defer'
+                        },
+                        right: {
+                            label: '현장 출동하여 계량기 전류제한 조치를 준비한다.',
+                            consequence: '현장에 도착했으나 초인종에도 응답이 없고 문은 굳게 잠겨 있다.',
+                            nextNode: 'stage3_visit'
+                        }
+                    },
+                    stage3_defer: {
+                        situation: '유예 기한마저 지났지만 입금 내역이 없다. 전산상 장기 미납 세대로 분류되어 조치 여부를 결정해야 한다.',
+                        left: {
+                            label: '전류제한 조치를 한 달 더 유예하고 지켜본다.',
+                            consequence: '연금 수령일 직후 가족이 밀린 요금을 대신 입금하면서 체납이 정리되었다.',
+                            nextNode: null
+                        },
+                        right: {
+                            label: '더는 미룰 수 없으니 원칙대로 전류제한을 집행한다.',
+                            consequence: '전류제한 직후 보호자 항의 민원이 접수되었고, 요금 납부도 기약 없이 미뤄졌다.',
+                            nextNode: null
+                        }
+                    },
+                    stage3_visit: {
+                        situation: '전류제한 예정일 당일, 현장에 도착하니 낡은 선풍기와 냉장고 소리만 희미하게 들린다. 거주자는 연락이 닿지 않는다.',
+                        left: {
+                            label: '전류제한을 유예하고 안내문만 남긴 채 철수한다.',
+                            consequence: '며칠 뒤 연락이 닿은 가족이 밀린 요금을 입금하면서 상황이 마무리되었다.',
+                            nextNode: null
+                        },
+                        right: {
+                            label: '규정에 따라 즉시 계량기 전류제한을 집행한다.',
+                            consequence: '전류제한 직후 이웃 주민의 신고와 민원이 빗발쳤고, 다음 날 긴급 재송전 및 소명을 진행했다.',
+                            nextNode: null
+                        }
+                    }
+                },
+                hintPool: [
+                    {
+                        type: 'negative',
+                        text: '• 주민센터 탐문 결과 왕래하는 가족 없이 홀로 지내며 이사 준비 정황이 포착되었다.\n• 우편함에 다른 공과금 독촉장과 압류 예고서가 수개월째 방치되어 있다.'
+                    },
+                    {
+                        type: 'positive',
+                        text: '• 3년 전에 자녀로 보이는 사람이 미납 요금을 문의한 민원이력이 있다.\n• 검침원과 여러 차례 연락을 주고 받아 납부를 유예한 기록이 있다.'
+                    }
+                ]
+            },
+            choi: {
+                id: 'choi',
+                name: '최어장',
+                avatarSvg: `
+                    <svg viewBox="0 0 400 400" class="w-full h-full block">
+                        <!-- 짙은 청록색 배경 -->
+                        <rect width="400" height="400" fill="#13605E"/>
+
+                        <!-- 의상 -->
+                        <polygon points="44,400 68,332 142,312 258,312 332,332 356,400" fill="#2A403D"/>
+                        <polygon points="200,312 258,312 332,332 356,400 200,400" fill="#344E4B"/>
+                        <polygon points="154,284 136,314 176,342 200,322" fill="#1E302E"/>
+                        <polygon points="246,284 264,314 224,342 200,322" fill="#263B38"/>
+                        <polygon points="104,316 124,312 132,374 268,374 276,312 296,316 298,400 102,400" fill="#182834"/>
+                        <polygon points="124,302 152,306 164,400 132,400" fill="#D5CCB8"/>
+                        <polygon points="276,302 248,306 236,400 268,400" fill="#E3DAC6"/>
+
+                        <!-- 목 -->
+                        <polygon points="164,268 200,268 200,342 158,316" fill="#E08B63"/>
+                        <polygon points="200,268 236,268 242,316 200,342" fill="#F09E77"/>
+
+                        <!-- 귀 -->
+                        <polygon points="136,184 118,192 123,222 141,226" fill="#E08B63"/>
+                        <polygon points="264,184 282,192 277,222 259,226" fill="#F09E77"/>
+
+                        <!-- 얼굴 윤곽 -->
+                        <polygon points="200,114 142,126 135,186 146,258 200,286" fill="#EB976E"/>
+                        <polygon points="200,114 258,126 265,186 254,258 200,286" fill="#F5A882"/>
+
+                        <!-- 붉게 그을린 콧대와 양볼 홍조 -->
+                        <polygon points="200,174 191,222 200,226" fill="#D65A4E"/>
+                        <polygon points="200,174 209,222 200,226" fill="#E56B5E"/>
+                        <polygon points="145,198 176,204 172,226 144,218" fill="#DF6E62" opacity="0.5"/>
+                        <polygon points="255,198 224,204 228,226 256,218" fill="#E87C70" opacity="0.5"/>
+
+                        <!-- 턱 수염 자국 -->
+                        <polygon points="160,238 200,232 240,238 244,264 200,286 156,264" fill="#B59884" opacity="0.65"/>
+
+                        <!-- 구레나룻 새치 -->
+                        <polygon points="128,148 142,154 140,186 129,182" fill="#5A6065"/>
+                        <polygon points="129,164 141,168 140,175 129,171" fill="#B8C0C7"/>
+                        <polygon points="272,148 258,154 260,186 271,182" fill="#6E757B"/>
+                        <polygon points="271,164 259,168 260,175 271,171" fill="#CDD5DC"/>
+
+                        <!-- 올리브/카키 캡 모자 -->
+                        <polygon points="200,66 150,82 128,118 124,154 142,142 174,126 200,122" fill="#4D4738"/>
+                        <polygon points="200,66 250,82 272,118 276,154 258,142 226,126 200,122" fill="#5E5746"/>
+                        <polygon points="200,108 134,124 124,154 142,142 174,126 200,122" fill="#635B49"/>
+                        <polygon points="200,108 266,124 276,154 258,142 226,126 200,122" fill="#756C58"/>
+
+                        <!-- 이마 주름 -->
+                        <path d="M174,146 Q200,143 226,146" fill="none" stroke="#C9734D" stroke-width="2"/>
+
+                        <!-- [표정 1] 평소 무뚝뚝한 표정 -->
+                        <g class="expr-neutral">
+                            <polygon points="150,166 165,160 191,170 188,176 164,168" fill="#2B2825"/>
+                            <polygon points="250,166 235,160 209,170 212,176 236,168" fill="#36322E"/>
+                            <ellipse cx="171" cy="186" rx="7" ry="3.5" fill="#1B1817"/>
+                            <circle cx="173" cy="185" r="1.3" fill="#FFFFFF"/>
+                            <ellipse cx="229" cy="186" rx="7" ry="3.5" fill="#1B1817"/>
+                            <circle cx="231" cy="185" r="1.3" fill="#FFFFFF"/>
+                            <path d="M179,246 Q200,240 221,246" fill="none" stroke="#B05548" stroke-width="3" stroke-linecap="round"/>
+                        </g>
+
+                        <!-- [표정 2] 온건 드래그 시 흡족한 표정 -->
+                        <g class="expr-happy">
+                            <path d="M151,168 Q170,159 189,167" fill="none" stroke="#2B2825" stroke-width="5" stroke-linecap="round"/>
+                            <path d="M249,168 Q230,159 211,167" fill="none" stroke="#36322E" stroke-width="5" stroke-linecap="round"/>
+                            <path d="M161,187 Q171,179 181,187" fill="none" stroke="#1B1817" stroke-width="3.5" stroke-linecap="round"/>
+                            <path d="M219,187 Q229,179 239,187" fill="none" stroke="#1B1817" stroke-width="3.5" stroke-linecap="round"/>
+                            <path d="M180,243 Q200,255 220,243" fill="none" stroke="#B05548" stroke-width="3.2" stroke-linecap="round"/>
+                        </g>
+
+                        <!-- [표정 3] 강경 드래그 시 화난 표정 -->
+                        <g class="expr-angry">
+                            <polygon points="148,160 164,158 192,174 188,180 162,166" fill="#1C1A18"/>
+                            <polygon points="252,160 236,158 208,174 212,180 238,166" fill="#262320"/>
+                            <ellipse cx="171" cy="187" rx="7.5" ry="4.5" fill="#FFFFFF"/>
+                            <circle cx="172" cy="187" r="3.2" fill="#1B1817"/>
+                            <ellipse cx="229" cy="187" rx="7.5" ry="4.5" fill="#FFFFFF"/>
+                            <circle cx="228" cy="187" r="3.2" fill="#1B1817"/>
+                            <polygon points="179,250 190,241 210,241 221,250 210,247 190,247" fill="#7A241E" stroke="#B05548" stroke-width="2"/>
+                        </g>
+                    </svg>
+                `,
+                nodes: {
+                    start: {
+                        situation: '대규모 활어 양어장 운영자. 농사용 전기요금이 3개월째 수천만 원 누적 연체되어 단전 예고 통지 대상이 되었다.',
+                        left: {
+                            label: '직접 현장을 방문해 납부 계획과 어장 상황을 확인한다.',
+                            consequence: '현장에 도착하자 양어장 주변에 정적이 감돌고, 사장은 급히 사무실 문을 잠근 채 마중 나왔다.',
+                            nextNode: 'stage2_visit'
+                        },
+                        right: {
+                            label: '협력사와 함께 즉시 현장 단전을 집행한다.',
+                            consequence: '"전기 끊으면 고기 다 죽는다"며 낫을 들고 계량기 앞을 막아서 경찰이 출동했다.',
+                            nextNode: 'stage2_sickle'
+                        }
+                    },
+                    stage2_visit: {
+                        situation: '현장에 도착하자 사장이 급히 사무실 문을 잠그며 다가온다. 연신 담배를 피우며 출하 날짜가 코앞이니 단전만은 막아달라고 목소리를 높인다.',
+                        left: {
+                            label: '납부 확약서를 받는 조건으로 오늘 단전은 보류한다.',
+                            consequence: '사장은 안도하며 다음 주 위판장 경매 대금이 들어오는 대로 즉시 입금하겠다고 약속했다.',
+                            nextNode: 'stage3_final'
+                        },
+                        right: {
+                            label: '보증금과 양어장 시설 현황을 먼저 확인하겠다고 요구한다.',
+                            consequence: '사장이 당황하며 "외부인은 수조 근처에 못 들어간다"며 가로막아 실랑이가 벌어졌다.',
+                            nextNode: 'stage3_final'
+                        }
+                    },
+                    stage2_sickle: {
+                        situation: '경찰 출동 후 소동은 진정되었다. 정신을 차린 사장이 두 손을 잡으며 "다음 달에 큰 물량 출하가 잡혀 있다"며 살려달라고 애원한다.',
+                        left: {
+                            label: '물고기가 폐사하면 회수할 돈도 없으니 한 번 더 유예한다.',
+                            consequence: '경찰 입회하에 다음 출하일까지 체납 요금을 정리하겠다는 각서를 작성하고 철수했다.',
+                            nextNode: 'stage3_final'
+                        },
+                        right: {
+                            label: '단전은 보류하되 미납 시 즉시 법적 조치에 들어가겠다고 통보한다.',
+                            consequence: '사장이 굳은 표정으로 고개를 끄덕이며 며칠만 시간을 달라고 재차 사정했다.',
+                            nextNode: 'stage3_final'
+                        }
+                    },
+                    stage3_final: {
+                        situation: '약속한 출하 시기가 도래했으나 아직 입금이 확인되지 않았다. 양어장 수조 상태를 확인한 뒤 최종 결단을 내려야 한다.',
+                        left: {
+                            label: '출하 정산이 늦어지는 것으로 보고 한 달 더 기다려준다.',
+                            consequence: '출하할 수조차 없는 상태의 양어장이었다. 한 달 뒤 사장은 어장을 버리고 야반도주했다.',
+                            nextNode: null
+                        },
+                        right: {
+                            label: '더 이상 기다리지 않고 즉시 채권 가압류를 집행한다.',
+                            consequence: '도주 직전 남아있던 양어장 보증금과 잔여 자산을 가압류하여 체납 요금 전액을 회수했다.',
+                            nextNode: null
+                        }
+                    }
+                },
+                hintPool: [
+                    {
+                        type: 'negative',
+                        text: '• 현장 수조를 확인한 결과 벽면엔 녹조와 이끼가 가득하고 물이 탁하게 고여 있었다.\n• 수조 속 물고기들은 사료를 못 먹었는지 비쩍 말라 살이 전혀 찌지 않은 상태였다.'
+                    },
+                    {
+                        type: 'positive',
+                        text: '• 현장 수조를 확인한 결과 녹조나 이끼 없이 수질이 깨끗하게 관리되고 있었다.\n• 수조 속 물고기들이 사료를 잘 먹어 통통하게 살이 오른 출하 직전 상태였다.\n• 방문할 때마다 할머니가 옆에 있었고 할머니는 연락이 잘 되는 것 같았다.'
+                    }
+                ]
+            },
+            han: {
+                id: 'han',
+                name: '한잔만',
+                isMiniEpisode: true,
+                avatarSvg: `
+                    <svg viewBox="0 0 400 400" class="w-full h-full block">
+                        <!-- 보라색 배경 -->
+                        <rect width="400" height="400" fill="#4E1885"/>
+
+                        <!-- 의상 -->
+                        <polygon points="42,400 66,328 144,308 256,308 334,328 358,400" fill="#5D5140"/>
+                        <polygon points="200,308 256,308 334,328 358,400 200,400" fill="#6E604C"/>
+                        <polygon points="154,282 134,318 176,348 200,328" fill="#CFC4AE"/>
+                        <polygon points="246,282 266,318 224,348 200,328" fill="#E3D8C2"/>
+                        <polygon points="166,326 200,342 234,326 226,400 174,400" fill="#DED3BD"/>
+                        <polygon points="164,334 176,336 172,400 158,400" fill="#3B322A"/>
+                        <polygon points="224,336 236,334 242,400 228,400" fill="#473C33"/>
+
+                        <!-- 목 -->
+                        <polygon points="164,268 200,268 200,342 158,316" fill="#E5936D"/>
+                        <polygon points="200,268 236,268 242,316 200,342" fill="#F4A580"/>
+
+                        <!-- 귀 -->
+                        <polygon points="136,184 118,192 123,222 141,226" fill="#E5936D"/>
+                        <polygon points="264,184 282,192 277,222 259,226" fill="#F4A580"/>
+
+                        <!-- 얼굴 윤곽 -->
+                        <polygon points="200,112 142,126 135,186 146,258 200,286" fill="#EF9E77"/>
+                        <polygon points="200,112 258,126 265,186 254,258 200,286" fill="#F8AE88"/>
+
+                        <!-- 붉게 달아오른 코끝과 양볼 홍조 -->
+                        <polygon points="200,174 188,220 200,226" fill="#D93B43"/>
+                        <polygon points="200,174 212,220 200,226" fill="#EB4A52"/>
+                        <polygon points="145,198 180,204 175,224 144,216" fill="#E65A5E" opacity="0.55"/>
+                        <polygon points="255,198 220,204 225,224 256,216" fill="#F06B6E" opacity="0.55"/>
+
+                        <!-- 수염 자국 -->
+                        <polygon points="152,232 200,228 248,232 252,262 200,286 148,262" fill="#9E8270" opacity="0.6"/>
+
+                        <!-- 머리카락 -->
+                        <polygon points="200,66 156,76 136,102 122,124 134,154 128,184 142,172 154,132 178,124 200,116" fill="#32302E"/>
+                        <polygon points="200,66 244,76 264,102 278,124 266,154 272,184 258,172 246,132 222,124 200,116" fill="#5A5E63"/>
+                        <polygon points="154,78 134,68 146,92" fill="#32302E"/>
+                        <polygon points="246,78 266,68 254,92" fill="#6E7379"/>
+                        <polygon points="178,118 170,148 184,124" fill="#464A4F"/>
+                        <polygon points="212,116 220,144 206,122" fill="#8C9299"/>
+                        <polygon points="130,158 142,162 140,170 128,166" fill="#B8C0C7"/>
+                        <polygon points="270,158 258,162 260,170 272,166" fill="#CDD5DC"/>
+
+                        <path d="M174,146 Q200,142 226,146" fill="none" stroke="#C9734D" stroke-width="2"/>
+
+                        <!-- [표정 1] 평소 게슴츠레 주취 표정 -->
+                        <g class="expr-neutral">
+                            <path d="M153,168 Q170,162 186,166" fill="none" stroke="#262422" stroke-width="5" stroke-linecap="round"/>
+                            <path d="M247,168 Q230,162 214,166" fill="none" stroke="#363330" stroke-width="5" stroke-linecap="round"/>
+                            <ellipse cx="171" cy="186" rx="7.5" ry="4" fill="#FFFFFF"/>
+                            <circle cx="172" cy="187" r="3" fill="#1B1817"/>
+                            <polygon points="162,182 180,182 180,186 162,186" fill="#EF9E77"/>
+                            <ellipse cx="229" cy="186" rx="7.5" ry="4" fill="#FFFFFF"/>
+                            <circle cx="228" cy="187" r="3" fill="#1B1817"/>
+                            <polygon points="220,182 238,182 238,186 220,186" fill="#F8AE88"/>
+                            <path d="M178,244 Q200,254 224,240" fill="none" stroke="#B54949" stroke-width="3.5" stroke-linecap="round"/>
+                        </g>
+
+                        <!-- [표정 2] 온건 드래그 시 주취 웃음 -->
+                        <g class="expr-happy">
+                            <path d="M153,167 Q170,160 186,166" fill="none" stroke="#262422" stroke-width="5" stroke-linecap="round"/>
+                            <path d="M247,167 Q230,160 214,166" fill="none" stroke="#363330" stroke-width="5" stroke-linecap="round"/>
+                            <path d="M161,188 Q171,180 181,188" fill="none" stroke="#1B1817" stroke-width="3.5" stroke-linecap="round"/>
+                            <path d="M219,188 Q229,180 239,188" fill="none" stroke="#1B1817" stroke-width="3.5" stroke-linecap="round"/>
+                            <path d="M178,243 Q200,260 223,241 Z" fill="#9E3539" stroke="#B54949" stroke-width="2.5"/>
+                        </g>
+
+                        <!-- [표정 3] 강경 드래그 시 버럭 욕설 표정 -->
+                        <g class="expr-angry">
+                            <polygon points="148,160 164,158 192,174 188,180 162,166" fill="#1C1A18"/>
+                            <polygon points="252,160 236,158 208,174 212,180 238,166" fill="#262320"/>
+                            <ellipse cx="171" cy="187" rx="7.5" ry="4.5" fill="#FFFFFF"/>
+                            <circle cx="172" cy="187" r="3.2" fill="#1B1817"/>
+                            <ellipse cx="229" cy="187" rx="7.5" ry="4.5" fill="#FFFFFF"/>
+                            <circle cx="228" cy="187" r="3.2" fill="#1B1817"/>
+                            <ellipse cx="200" cy="248" rx="15" ry="9" fill="#7A241E" stroke="#B54949" stroke-width="2.5"/>
+                        </g>
+
+                        <!-- 왼손으로 쥐고 있는 초록색 소주병 -->
+                        <g>
+                            <polygon points="158,314 170,316 168,338 154,336" fill="#267D38"/>
+                            <polygon points="154,336 168,338 180,356 174,400 132,400 140,352" fill="#2E8F42"/>
+                            <polygon points="164,338 168,338 176,356 171,382 162,380" fill="#74C983" opacity="0.65"/>
+                            <polygon points="136,374 176,380 174,400 132,400" fill="#E8ECE6"/>
+                            <polygon points="116,368 148,364 176,378 174,394 146,400 106,400" fill="#F2A47E"/>
+                        </g>
+                    </svg>
+                `,
+                nodes: {
+                    start: {
+                        situation: '주취 민원인이 술에 잔뜩 취해 다짜고짜 요금이 왜 이렇게 많이 나왔냐며 횡설수설 전화를 걸어왔다.',
+                        left: {
+                            label: '"선생님, 정확한 확인을 위해 고객번호 말씀해 주시겠어요?"',
+                            consequence: '"내가 지금 고객번호를 어떻게 아냐! 말귀를 못 알아먹네!"라며 다짜고짜 쌍욕을 퍼붓고 전화를 끊어버렸다. 집에 가고 싶어졌다.',
+                            nextNode: null
+                        },
+                        right: {
+                            label: '"술 취하신 상태라 정상 상담이 어렵습니다. 내일 다시 전화 주세요."',
+                            consequence: '전화를 끊자마자 10초 만에 다시 걸려와 "감히 민원인 전화를 먼저 끊어?!"라며 온갖 욕설을 쏟아부었다. 집에 가고 싶어졌다.',
+                            nextNode: null
+                        }
+                    }
+                }
+            }
+        };
+
+        // =========================================================================
+        // 2. 게임 상태 및 핵심 로직
+        // =========================================================================
+        let charStates = {};
+        let activeCharId = 'park';
+        let isComplete = false;
+        let isAnimating = false;
+        let parchmentTimer = null;
+        let parchmentFadeTimer = null;
+
+        function initGame() {
+            const pickHint = (id) => {
+                const pool = CHARACTERS[id].hintPool;
+                return pool[Math.floor(Math.random() * pool.length)];
+            };
+
+            charStates = {
+                park: { currentNodeKey: 'start', done: false, history: [], hint: pickHint('park') },
+                kim:  { currentNodeKey: 'start', done: false, history: [], hint: pickHint('kim') },
+                choi: { currentNodeKey: 'start', done: false, history: [], hint: pickHint('choi') },
+                han:  { currentNodeKey: 'start', done: false, history: [] }
+            };
+            activeCharId = 'park';
+            isComplete = false;
+            isAnimating = false;
+            document.getElementById('restart-button-wrap').classList.add('hidden');
+            renderChoiceCard(true);
+        }
+
+        function getResolvedNode(charId, nodeKey) {
+            const charData = CHARACTERS[charId];
+            const baseNode = charData.nodes[nodeKey];
+            const state = charStates[charId];
+            if (!state || !state.hint) return baseNode;
+
+            const isNegative = state.hint.type === 'negative';
+
+            // 1. 박사장 최종 결말 분기
+            if (charId === 'park' && nodeKey === 'stage4_after_cutoff') {
+                return {
+                    ...baseNode,
+                    left: {
+                        ...baseNode.left,
+                        consequence: isNegative
+                            ? '유예를 틈타 다음 날 가게 집기를 정리한 채 야반도주했고, 결국 요금은 대손 처리되었다.'
+                            : '자금 회전이 돌자 약속했던 기일에 밀린 요금과 연체료를 전액 입금하며 회수에 성공했다.',
+                        isSuccess: !isNegative
+                    },
+                    right: {
+                        ...baseNode.right,
+                        consequence: isNegative
+                            ? '역시나 단전을 무마하기 위한 거짓말이었고 박사장은 잠적했지만 적기 단전으로 미수를 최소화했다.'
+                            : '영업 중 무리한 압박으로 "공기업의 탈을 쓴 사채업자"라는 기사가 났고 상급자 문책을 받았다.',
+                        isSuccess: isNegative
+                    }
+                };
+            }
+
+            if (charId === 'park' && nodeKey === 'stage4_after_delay') {
+                return {
+                    ...baseNode,
+                    left: {
+                        ...baseNode.left,
+                        consequence: isNegative
+                            ? '유예를 틈타 다음 날 가게 집기를 정리한 채 야반도주했고, 결국 요금은 대손 처리되었다.'
+                            : '자금 회전이 돌자 약속했던 기일에 밀린 요금과 연체료를 전액 입금하며 회수에 성공했다.',
+                        isSuccess: !isNegative
+                    },
+                    right: {
+                        ...baseNode.right,
+                        consequence: isNegative
+                            ? '식재료라도 가져가겠다고 전화로 소리를 질렀지만 이내 잠잠해졌다.'
+                            : '영업 중 무리한 압박으로 "공기업의 탈을 쓴 사채업자"라는 기사가 났고 상급자 문책을 받았다.',
+                        isSuccess: isNegative
+                    }
+                };
+            }
+
+            // 2. 김주택 최종 결말 분기
+            if (charId === 'kim' && (nodeKey === 'stage3_defer' || nodeKey === 'stage3_visit')) {
+                return {
+                    ...baseNode,
+                    left: {
+                        ...baseNode.left,
+                        consequence: isNegative
+                            ? '유예 기간 중 짐을 챙겨 연락을 끊고 이주해 버리면서 장기미납으로 남았다.'
+                            : '복지 지원금과 가족 송금이 입금되며 밀린 전기요금을 전액 정리하고 감사의 인사를 전했다.',
+                        isSuccess: !isNegative
+                    },
+                    right: {
+                        ...baseNode.right,
+                        consequence: isNegative
+                            ? '적기 전류제한 후 체납자의 납부 연락이 와 추가 피해를 막았다.'
+                            : '전류제한 직후 보호자와 복지기관의 항의 민원이 빗발쳤고, 다음 날 긴급 재송전 및 소명을 진행했다.',
+                        isSuccess: isNegative
+                    }
+                };
+            }
+
+            // 3. 최어장 최종 결말 분기
+            if (charId === 'choi' && nodeKey === 'stage3_final') {
+                return {
+                    ...baseNode,
+                    left: {
+                        ...baseNode.left,
+                        consequence: isNegative
+                            ? '출하할 수조차 없는 상태의 양어장이었다. 한 달 뒤 사장은 어장을 버리고 야반도주했다.'
+                            : '위판장 출하 대금이 입금되자마자 약속대로 체납 요금 전액을 완납하며 원만히 마무리되었다.',
+                        isSuccess: !isNegative
+                    },
+                    right: {
+                        ...baseNode.right,
+                        consequence: isNegative
+                            ? '도주 직전 남아있던 양어장 보증금과 잔여 자산을 선제 가압류하여 체납 요금 전액을 회수했다.'
+                            : '납품 직전 강경 조치로 활어 폐사 손해배상 청구와 집단 민원이 제기되어 큰 곤욕을 치렀다.',
+                        isSuccess: isNegative
+                    }
+                };
+            }
+
+            return baseNode;
+        }
+
+        function advanceCharacterTurn() {
+            const order = ['park', 'kim', 'choi', 'han'];
+            if (activeCharId && charStates[activeCharId] && !charStates[activeCharId].done) {
+                renderChoiceCard(true);
+                return;
+            }
+
+            const nextId = order.find(id => !charStates[id].done);
+            if (!nextId) {
+                isComplete = true;
+                activeCharId = null;
+                renderCompleteSummary();
+                return;
+            }
+
+            activeCharId = nextId;
+            renderChoiceCard(true);
+        }
+
+        function renderChoiceCard(isEntering = false) {
+            const stage = document.getElementById('card-stage');
+            if (isComplete || !activeCharId) {
+                renderCompleteSummary();
+                return;
+            }
+
+            const charData = CHARACTERS[activeCharId];
+            const state = charStates[activeCharId];
+            const node = getResolvedNode(activeCharId, state.currentNodeKey);
+
+            // 힌트 아이콘 노출 시점 (박사장은 2단계부터, 김주택·최어장은 3단계부터)
+            const isHintUnlocked = (activeCharId === 'kim' || activeCharId === 'choi')
+                ? state.currentNodeKey.startsWith('stage3')
+                : state.currentNodeKey !== 'start';
+            const showHintIcon = isHintUnlocked && state.hint;
+            const envelopeBtnHtml = showHintIcon ? `
+                <button id="hint-envelope-btn" type="button" onclick="openHintModal()" aria-label="담당자 중계표 보기"
+                    class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#EFE3C8] hover:bg-[#F7EDD6] active:scale-95 border-2 border-[#5C3A18]/45 text-[#3A2816] shadow-md transition-all mr-4 -ml-3 relative shrink-0">
+                    <svg viewBox="0 0 24 24" class="w-5 h-5 fill-none stroke-current" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="5" width="18" height="14" rx="2" ry="2"></rect>
+                        <polyline points="3 7 12 13 21 7"></polyline>
+                    </svg>
+                    <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-600 border border-[#EFE3C8]"></span>
+                </button>
+            ` : '';
+
+            stage.innerHTML = `
+                <div class="w-full flex flex-col items-center">
+                    <!-- 상단 상황 텍스트 -->
+                    <div class="w-full min-h-[104px] flex items-center justify-center px-2 mb-4">
+                        <p class="text-[19px] sm:text-[21px] font-bold text-[#23180D] leading-[1.55] tracking-tight break-keep text-center">
+                            ${node.situation}
+                        </p>
+                    </div>
+
+                    <!-- 중앙 정사각형 인물 카드 (Reigns 스타일 하단 피벗 기울기) -->
+                    <div id="active-swipe-card"
+                         class="swipe-card ${isEntering ? 'card-enter' : ''} w-full aspect-square max-w-[330px] rounded-2xl overflow-hidden relative shadow-xl border-[5px] border-[#3A2816]/25 transition-colors duration-100">
+                        
+                        ${charData.avatarSvg}
+
+                        <!-- 드래그 시 상단에 내려오는 어두운 반투명 선택지 배너 -->
+                        <div id="banner-left" class="pointer-events-none absolute inset-x-0 top-0 bg-[#1B1209]/85 backdrop-blur-[2px] px-4 py-3.5 opacity-0 transition-opacity duration-75 border-b border-emerald-400/50">
+                            <p class="text-emerald-300 text-sm sm:text-base font-bold text-right leading-snug break-keep">
+                                ${node.left.label}
+                            </p>
+                        </div>
+
+                        <div id="banner-right" class="pointer-events-none absolute inset-x-0 top-0 bg-[#1B1209]/85 backdrop-blur-[2px] px-4 py-3.5 opacity-0 transition-opacity duration-75 border-b border-rose-400/50">
+                            <p class="text-rose-300 text-sm sm:text-base font-bold text-left leading-snug break-keep">
+                                ${node.right.label}
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- 하단 인물 이름 (이름 왼쪽에 우편봉투 힌트 아이콘 배치) -->
+                    <div class="mt-4 inline-flex items-center justify-center">
+                        ${envelopeBtnHtml}
+                        <span class="text-lg sm:text-xl font-black tracking-wide text-[#23180D] leading-none">${charData.name}</span>
+                    </div>
+                </div>
+            `;
+
+            setupSwipeEvents(document.getElementById('active-swipe-card'));
+        }
+
+        function setCardBorderAndExpr(card, direction) {
+            if (!card) return;
+            card.classList.remove(
+                'border-[#3A2816]/25',
+                'border-emerald-500',
+                'border-rose-500',
+                'show-happy',
+                'show-angry'
+            );
+
+            if (direction === 'left') {
+                card.classList.add('border-emerald-500', 'show-happy');
+            } else if (direction === 'right') {
+                card.classList.add('border-rose-500', 'show-angry');
+            } else {
+                card.classList.add('border-[#3A2816]/25');
+            }
+        }
+
+        function setupSwipeEvents(card) {
+            if (!card) return;
+            const bannerLeft = document.getElementById('banner-left');
+            const bannerRight = document.getElementById('banner-right');
+
+            let startX = 0;
+            let currentX = 0;
+            let isDragging = false;
+            const threshold = 75;
+
+            const onStart = (clientX) => {
+                if (isAnimating) return;
+                isDragging = true;
+                startX = clientX;
+                currentX = 0;
+                card.classList.remove('card-enter');
+                card.style.animation = 'none';
+                card.style.transition = 'none';
+            };
+
+            const onMove = (clientX) => {
+                if (!isDragging || isAnimating) return;
+                currentX = clientX - startX;
+
+                // Reigns 특유의 카드 하단 중심축 기준 부채꼴 기울기 + 살짝 아래로 처지는 궤적
+                const rotate = currentX * 0.07;
+                const translateY = Math.abs(currentX) * 0.08;
+                card.style.transform = `translateX(${currentX}px) translateY(${translateY}px) rotate(${rotate}deg)`;
+
+                const ratio = Math.min(Math.abs(currentX) / threshold, 1);
+                if (currentX < -10) {
+                    bannerLeft.style.opacity = ratio;
+                    bannerRight.style.opacity = 0;
+                    setCardBorderAndExpr(card, 'left');
+                } else if (currentX > 10) {
+                    bannerRight.style.opacity = ratio;
+                    bannerLeft.style.opacity = 0;
+                    setCardBorderAndExpr(card, 'right');
+                } else {
+                    bannerLeft.style.opacity = 0;
+                    bannerRight.style.opacity = 0;
+                    setCardBorderAndExpr(card, null);
+                }
+            };
+
+            const onEnd = () => {
+                if (!isDragging || isAnimating) return;
+                isDragging = false;
+
+                if (currentX < -threshold) {
+                    triggerChoice('left');
+                } else if (currentX > threshold) {
+                    triggerChoice('right');
+                } else {
+                    card.style.transition = 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)';
+                    card.style.transform = 'translateX(0px) translateY(0px) rotate(0deg)';
+                    bannerLeft.style.opacity = 0;
+                    bannerRight.style.opacity = 0;
+                    setCardBorderAndExpr(card, null);
+                }
+            };
+
+            card.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX), { passive: true });
+            card.addEventListener('touchmove', (e) => {
+                if (isDragging) e.preventDefault();
+                onMove(e.touches[0].clientX);
+            }, { passive: false });
+            card.addEventListener('touchend', onEnd);
+
+            card.addEventListener('mousedown', (e) => onStart(e.clientX));
+            window.addEventListener('mousemove', (e) => {
+                if (isDragging) onMove(e.clientX);
+            });
+            window.addEventListener('mouseup', () => {
+                if (isDragging) onEnd();
+            });
+        }
+
+        function triggerChoice(direction) {
+            if (isAnimating || isComplete || !activeCharId) return;
+            isAnimating = true;
+
+            const card = document.getElementById('active-swipe-card');
+            const bannerLeft = document.getElementById('banner-left');
+            const bannerRight = document.getElementById('banner-right');
+
+            const charData = CHARACTERS[activeCharId];
+            const state = charStates[activeCharId];
+            const node = getResolvedNode(activeCharId, state.currentNodeKey);
+            const chosen = direction === 'left' ? node.left : node.right;
+
+            if (card) {
+                card.classList.remove('card-enter');
+                card.style.animation = 'none';
+                void card.offsetWidth;
+                card.style.transition = 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease';
+                const flyX = direction === 'left' ? -480 : 480;
+                const flyRot = direction === 'left' ? -28 : 28;
+                card.style.transform = `translateX(${flyX}px) translateY(60px) rotate(${flyRot}deg)`;
+                card.style.opacity = '0.1';
+                setCardBorderAndExpr(card, direction);
+
+                if (direction === 'left' && bannerLeft) bannerLeft.style.opacity = 1;
+                if (direction === 'right' && bannerRight) bannerRight.style.opacity = 1;
+            }
+
+            state.history.push({
+                choiceLabel: chosen.label,
+                consequence: chosen.consequence,
+                isSuccess: Boolean(chosen.isSuccess)
+            });
+
+            if (chosen.nextNode) {
+                state.currentNodeKey = chosen.nextNode;
+            } else {
+                state.done = true;
+            }
+
+            setTimeout(() => {
+                showParchmentResult(charData.name, chosen.consequence);
+            }, 260);
+        }
+
+        function renderCompleteSummary() {
+            const stage = document.getElementById('card-stage');
+            const restartWrap = document.getElementById('restart-button-wrap');
+            restartWrap.classList.remove('hidden');
+
+            const order = ['park', 'kim', 'choi', 'han'];
+            const cardsHtml = order.map(id => {
+                const c = CHARACTERS[id];
+                const lastRecord = charStates[id].history[charStates[id].history.length - 1];
+                const outcomeText = lastRecord ? lastRecord.consequence : '';
+                const isSuccess = lastRecord ? Boolean(lastRecord.isSuccess) : false;
+                const isMini = Boolean(c.isMiniEpisode);
+
+                let badgeHtml = `<span class="text-xs font-black px-2 py-0.5 rounded bg-rose-900/15 text-rose-900">부정적</span>`;
+                if (isMini) {
+                    badgeHtml = `<span class="text-xs font-black px-2 py-0.5 rounded bg-purple-900/15 text-purple-900">돌발 민원</span>`;
+                } else if (isSuccess) {
+                    badgeHtml = `<span class="text-xs font-black px-2 py-0.5 rounded bg-emerald-900/15 text-emerald-900">긍정적</span>`;
+                }
+
+                return `
+                    <div class="bg-[#EFE3C8] border border-[#3A2816]/25 rounded-xl p-3.5 text-left shadow-sm">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="font-black text-sm text-[#23180D]">${c.name}</span>
+                            ${badgeHtml}
+                        </div>
+                        <p class="text-xs text-[#3A2816] leading-relaxed break-keep">${outcomeText}</p>
+                    </div>
+                `;
+            }).join('');
+
+            stage.innerHTML = `
+                <div class="w-full card-enter flex flex-col items-center">
+                    <div class="text-center mb-4">
+                        <h2 class="text-xl sm:text-2xl font-black text-[#23180D]">이번 달 체납 관리 결과</h2>
+                        <p class="text-xs sm:text-sm font-medium text-[#3A2816]/80 mt-1">모든 대상자의 경과가 기록되었습니다.</p>
+                    </div>
+                    <div class="w-full space-y-2.5">
+                        ${cardsHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        // =========================================================================
+        // 3. 경과 기록 양피지 모달 (2.5초 후 0.5초 페이드아웃 & 화면 어디든 스와이프)
+        // =========================================================================
+        let isParchmentClosing = false;
+
+        function clearParchmentTimers() {
+            if (parchmentTimer) {
+                clearTimeout(parchmentTimer);
+                parchmentTimer = null;
+            }
+            if (parchmentFadeTimer) {
+                clearTimeout(parchmentFadeTimer);
+                parchmentFadeTimer = null;
+            }
+        }
+
+        function showParchmentResult(charName, consequenceText) {
+            clearParchmentTimers();
+            isParchmentClosing = false;
+
+            const modal = document.getElementById('parchment-modal');
+            const pCard = document.getElementById('parchment-card');
+            document.getElementById('parchment-char-name').textContent = charName;
+            document.getElementById('parchment-text').textContent = consequenceText;
+
+            modal.style.opacity = '1';
+            pCard.style.transition = 'none';
+            pCard.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+            pCard.style.opacity = '1';
+            pCard.classList.remove('parchment-enter');
+            void pCard.offsetWidth;
+            pCard.classList.add('parchment-enter');
+
+            modal.classList.remove('hidden');
+
+            // 2.5초 유지 후 0.5초 동안 페이드아웃
+            parchmentTimer = setTimeout(() => {
+                fadeOutParchment();
+            }, 2500);
+        }
+
+        function fadeOutParchment() {
+            if (isParchmentClosing) return;
+            isParchmentClosing = true;
+            clearParchmentTimers();
+
+            const modal = document.getElementById('parchment-modal');
+            modal.style.opacity = '0';
+
+            parchmentFadeTimer = setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.style.opacity = '1';
+                isAnimating = false;
+                advanceCharacterTurn();
+            }, 500);
+        }
+
+        function dismissParchmentBySwipe(direction) {
+            if (isParchmentClosing) return;
+            isParchmentClosing = true;
+            clearParchmentTimers();
+
+            const modal = document.getElementById('parchment-modal');
+            const pCard = document.getElementById('parchment-card');
+            const flyX = direction === 'left' ? -480 : 480;
+            const flyRot = direction === 'left' ? -28 : 28;
+
+            pCard.classList.remove('parchment-enter');
+            pCard.style.animation = 'none';
+            pCard.style.transition = 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.38s ease';
+            pCard.style.transform = `translateX(${flyX}px) translateY(60px) rotate(${flyRot}deg)`;
+            pCard.style.opacity = '0';
+
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.style.opacity = '1';
+                pCard.style.transform = 'translateX(0px) translateY(0px) rotate(0deg)';
+                pCard.style.opacity = '1';
+                isAnimating = false;
+                advanceCharacterTurn();
+            }, 260);
+        }
+
+        // 양피지 모달 전체 화면 드래그 스와이프 이벤트 바인딩
+        (function setupParchmentSwipe() {
+            const modal = document.getElementById('parchment-modal');
+            const pCard = document.getElementById('parchment-card');
+            let startX = 0;
+            let currentX = 0;
+            let dragging = false;
+
+            const onStart = (x) => {
+                if (modal.classList.contains('hidden') || isParchmentClosing) return;
+                clearParchmentTimers();
+                dragging = true;
+                startX = x;
+                currentX = 0;
+                pCard.classList.remove('parchment-enter');
+                pCard.style.animation = 'none';
+                pCard.style.transition = 'none';
+            };
+
+            const onMove = (x) => {
+                if (!dragging || isParchmentClosing) return;
+                currentX = x - startX;
+                pCard.style.transform = `translateX(${currentX}px) translateY(${Math.abs(currentX) * 0.08}px) rotate(${currentX * 0.07}deg)`;
+            };
+
+            const onEnd = () => {
+                if (!dragging || isParchmentClosing) return;
+                dragging = false;
+                if (Math.abs(currentX) > 45) {
+                    dismissParchmentBySwipe(currentX < 0 ? 'left' : 'right');
+                } else {
+                    pCard.style.transition = 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)';
+                    pCard.style.transform = 'translateX(0px) translateY(0px) rotate(0deg)';
+                    parchmentTimer = setTimeout(() => {
+                        fadeOutParchment();
+                    }, 1800);
+                }
+            };
+
+            modal.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX), { passive: true });
+            modal.addEventListener('touchmove', (e) => {
+                if (dragging) e.preventDefault();
+                onMove(e.touches[0].clientX);
+            }, { passive: false });
+            modal.addEventListener('touchend', onEnd);
+
+            modal.addEventListener('mousedown', (e) => onStart(e.clientX));
+            window.addEventListener('mousemove', (e) => {
+                if (dragging) onMove(e.clientX);
+            });
+            window.addEventListener('mouseup', () => {
+                if (dragging) onEnd();
+            });
+        })();
+
+        // =========================================================================
+        // 4. 우편봉투 힌트 편지지 모달 (열기 / 스와이프 및 배경 탭 닫기)
+        // =========================================================================
+        let isHintClosing = false;
+
+        function openHintModal() {
+            if (!activeCharId || !charStates[activeCharId] || !charStates[activeCharId].hint) return;
+            const hint = charStates[activeCharId].hint;
+
+            const modal = document.getElementById('hint-modal');
+            const paper = document.getElementById('hint-paper-card');
+            document.getElementById('hint-content-text').textContent = hint.text;
+
+            isHintClosing = false;
+            modal.style.opacity = '1';
+            paper.style.transition = 'none';
+            paper.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+            paper.style.opacity = '1';
+            paper.classList.remove('parchment-enter');
+            void paper.offsetWidth;
+            paper.classList.add('parchment-enter');
+
+            modal.classList.remove('hidden');
+        }
+
+        function closeHintModal(direction = null) {
+            if (isHintClosing) return;
+            const modal = document.getElementById('hint-modal');
+            if (modal.classList.contains('hidden')) return;
+
+            isHintClosing = true;
+            const paper = document.getElementById('hint-paper-card');
+
+            if (direction) {
+                const flyX = direction === 'left' ? -window.innerWidth * 0.75 : window.innerWidth * 0.75;
+                const flyRot = direction === 'left' ? -24 : 24;
+                paper.style.transition = 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease';
+                paper.style.transform = `translate3d(${flyX}px, 32px, 0) rotate(${flyRot}deg)`;
+                paper.style.opacity = '0';
+                modal.style.opacity = '0';
+                setTimeout(() => {
+                    modal.classList.add('hidden');
+                    modal.style.opacity = '1';
+                    isHintClosing = false;
+                }, 250);
+            } else {
+                modal.style.opacity = '0';
+                setTimeout(() => {
+                    modal.classList.add('hidden');
+                    modal.style.opacity = '1';
+                    isHintClosing = false;
+                }, 220);
+            }
+        }
+
+        (function setupHintSwipe() {
+            const modal = document.getElementById('hint-modal');
+            const paper = document.getElementById('hint-paper-card');
+            let startX = 0;
+            let currentX = 0;
+            let dragging = false;
+
+            const onStart = (x) => {
+                if (modal.classList.contains('hidden') || isHintClosing) return;
+                dragging = true;
+                startX = x;
+                currentX = 0;
+                paper.style.transition = 'none';
+            };
+
+            const onMove = (x) => {
+                if (!dragging || isHintClosing) return;
+                currentX = x - startX;
+                const clampedX = Math.max(-220, Math.min(220, currentX));
+                paper.style.transform = `translate3d(${currentX * 0.55}px, ${Math.abs(clampedX) * 0.08}px, 0) rotate(${clampedX * 0.08}deg)`;
+            };
+
+            const onEnd = (target) => {
+                if (!dragging || isHintClosing) return;
+                dragging = false;
+                if (Math.abs(currentX) > 45) {
+                    closeHintModal(currentX < 0 ? 'left' : 'right');
+                } else if (Math.abs(currentX) < 8 && target === modal) {
+                    closeHintModal(null);
+                } else {
+                    paper.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+                    paper.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+                }
+            };
+
+            modal.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX), { passive: true });
+            modal.addEventListener('touchmove', (e) => {
+                if (dragging) e.preventDefault();
+                onMove(e.touches[0].clientX);
+            }, { passive: false });
+            modal.addEventListener('touchend', (e) => onEnd(e.target));
+
+            modal.addEventListener('mousedown', (e) => onStart(e.clientX));
+            window.addEventListener('mousemove', (e) => {
+                if (dragging) onMove(e.clientX);
+            });
+            window.addEventListener('mouseup', (e) => {
+                if (dragging) onEnd(e.target);
+            });
+        })();
+
+        // 키보드 화살표 / ESC 지원
+        document.addEventListener('keydown', (e) => {
+            const hintModal = document.getElementById('hint-modal');
+            if (!hintModal.classList.contains('hidden')) {
+                if (e.key === 'ArrowLeft') closeHintModal('left');
+                else if (e.key === 'ArrowRight') closeHintModal('right');
+                else if (e.key === 'Escape' || e.key === ' ') closeHintModal(null);
+                return;
+            }
+
+            const parchmentModal = document.getElementById('parchment-modal');
+            if (!parchmentModal.classList.contains('hidden')) {
+                if (e.key === 'ArrowLeft') dismissParchmentBySwipe('left');
+                else if (e.key === 'ArrowRight') dismissParchmentBySwipe('right');
+                else if (e.key === 'Escape' || e.key === ' ') fadeOutParchment();
+                return;
+            }
+
+            if (isAnimating || isComplete) return;
+            if (e.key === 'ArrowLeft') {
+                triggerChoice('left');
+            } else if (e.key === 'ArrowRight') {
+                triggerChoice('right');
+            }
+        });
+
+        window.onload = function () {
+            initGame();
+        };
+    </script>
+</body>
+</html>
+```
