@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -9,11 +10,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
     <style>
-        body {
+        html, body {
             font-family: 'Noto Sans KR', sans-serif;
             background-color: #C7B798;
             color: #23180D;
             touch-action: pan-y;
+            overscroll-behavior-x: none;
             overflow-x: hidden;
             user-select: none;
             -webkit-user-select: none;
@@ -130,7 +132,7 @@
     </footer>
 
     <!-- 경과 기록 양피지 모달 (화면 어디든 드래그 스와이프 가능, 2.5초 후 0.5초 페이드아웃) -->
-    <div id="parchment-modal" class="hidden fixed inset-0 z-40 bg-[#1A1108]/55 backdrop-blur-[2px] flex items-center justify-center px-5 transition-opacity duration-500" style="touch-action: none;">
+    <div id="parchment-modal" class="hidden fixed inset-0 z-40 bg-[#1A1108]/65 flex items-center justify-center px-5 transition-opacity duration-500" style="touch-action: none;">
         <div id="parchment-card" class="parchment-paper w-full max-w-sm rounded-2xl p-7 sm:p-8 text-center relative border border-[#7C562B]/50">
             <div class="inline-block px-3 py-0.5 rounded-full bg-[#6E4B23]/15 text-[#5C3A18] text-xs font-extrabold tracking-widest mb-4">
                 경과 기록 · <span id="parchment-char-name">인물</span>
@@ -142,7 +144,7 @@
     </div>
 
     <!-- 우편봉투 힌트 편지지 모달 -->
-    <div id="hint-modal" class="hidden fixed inset-0 z-50 bg-[#140D06]/70 backdrop-blur-[3px] flex items-center justify-center px-5 transition-opacity duration-300" style="touch-action: none;">
+    <div id="hint-modal" class="hidden fixed inset-0 z-50 bg-[#140D06]/70 flex items-center justify-center px-5 transition-opacity duration-300" style="touch-action: none;">
         <div id="hint-paper-card" class="parchment-paper w-full max-w-sm rounded-2xl p-6 sm:p-7 text-left relative border-2 border-[#6E4B23]/60">
             <div class="flex items-center justify-center border-b border-[#6E4B23]/30 pb-3 mb-4">
                 <span class="text-sm font-black tracking-widest text-[#3A2816]">담당자 중계표</span>
@@ -1051,6 +1053,7 @@
             let startX = 0;
             let currentX = 0;
             let isDragging = false;
+            let isTouchInput = false;
             const threshold = 75;
 
             const onStart = (clientX) => {
@@ -1105,18 +1108,32 @@
                 }
             };
 
-            card.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX), { passive: true });
+            card.addEventListener('touchstart', (e) => {
+                isTouchInput = true;
+                onStart(e.touches[0].clientX);
+            }, { passive: true });
             card.addEventListener('touchmove', (e) => {
-                if (isDragging) e.preventDefault();
-                onMove(e.touches[0].clientX);
+                if (isDragging) {
+                    if (e.cancelable) e.preventDefault();
+                    onMove(e.touches[0].clientX);
+                }
             }, { passive: false });
-            card.addEventListener('touchend', onEnd);
+            card.addEventListener('touchend', (e) => {
+                if (e.cancelable) e.preventDefault();
+                onEnd();
+                setTimeout(() => { isTouchInput = false; }, 350);
+            }, { passive: false });
 
-            card.addEventListener('mousedown', (e) => onStart(e.clientX));
+            card.addEventListener('mousedown', (e) => {
+                if (isTouchInput) return;
+                onStart(e.clientX);
+            });
             window.addEventListener('mousemove', (e) => {
+                if (isTouchInput) return;
                 if (isDragging) onMove(e.clientX);
             });
             window.addEventListener('mouseup', () => {
+                if (isTouchInput) return;
                 if (isDragging) onEnd();
             });
         }
@@ -1235,15 +1252,16 @@
             document.getElementById('parchment-char-name').textContent = charName;
             document.getElementById('parchment-text').textContent = consequenceText;
 
+            modal.classList.remove('hidden');
+            modal.style.display = 'flex';
             modal.style.opacity = '1';
+
             pCard.style.transition = 'none';
-            pCard.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+            pCard.style.transform = 'translateX(0px) translateY(0px) rotate(0deg)';
             pCard.style.opacity = '1';
             pCard.classList.remove('parchment-enter');
             void pCard.offsetWidth;
             pCard.classList.add('parchment-enter');
-
-            modal.classList.remove('hidden');
 
             // 2.5초 유지 후 0.5초 동안 페이드아웃
             parchmentTimer = setTimeout(() => {
@@ -1261,6 +1279,7 @@
 
             parchmentFadeTimer = setTimeout(() => {
                 modal.classList.add('hidden');
+                modal.style.display = '';
                 modal.style.opacity = '1';
                 isAnimating = false;
                 advanceCharacterTurn();
@@ -1285,6 +1304,7 @@
 
             setTimeout(() => {
                 modal.classList.add('hidden');
+                modal.style.display = '';
                 modal.style.opacity = '1';
                 pCard.style.transform = 'translateX(0px) translateY(0px) rotate(0deg)';
                 pCard.style.opacity = '1';
@@ -1486,3 +1506,4 @@
     </script>
 </body>
 </html>
+```
