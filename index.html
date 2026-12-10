@@ -132,7 +132,7 @@
     </footer>
 
     <!-- 경과 기록 양피지 모달 (화면 어디든 드래그 스와이프 가능, 2.5초 후 0.5초 페이드아웃) -->
-    <div id="parchment-modal" class="hidden fixed inset-0 z-40 bg-[#1A1108]/65 flex items-center justify-center px-5 transition-opacity duration-500" style="touch-action: none;">
+    <div id="parchment-modal" class="fixed inset-0 bg-[#1A1108]/65 items-center justify-center px-5 transition-opacity duration-500" style="display: none; z-index: 9999; touch-action: none;">
         <div id="parchment-card" class="parchment-paper w-full max-w-sm rounded-2xl p-7 sm:p-8 text-center relative border border-[#7C562B]/50">
             <div class="inline-block px-3 py-0.5 rounded-full bg-[#6E4B23]/15 text-[#5C3A18] text-xs font-extrabold tracking-widest mb-4">
                 경과 기록 · <span id="parchment-char-name">인물</span>
@@ -1231,6 +1231,8 @@
         // 3. 경과 기록 양피지 모달 (2.5초 후 0.5초 페이드아웃 & 화면 어디든 스와이프)
         // =========================================================================
         let isParchmentClosing = false;
+        let isParchmentOpen = false;
+        let parchmentOpenedAt = 0;
 
         function clearParchmentTimers() {
             if (parchmentTimer) {
@@ -1246,20 +1248,21 @@
         function showParchmentResult(charName, consequenceText) {
             clearParchmentTimers();
             isParchmentClosing = false;
+            isParchmentOpen = true;
+            parchmentOpenedAt = Date.now();
 
             const modal = document.getElementById('parchment-modal');
             const pCard = document.getElementById('parchment-card');
             document.getElementById('parchment-char-name').textContent = charName;
             document.getElementById('parchment-text').textContent = consequenceText;
 
-            modal.classList.remove('hidden');
             modal.style.display = 'flex';
             modal.style.opacity = '1';
 
+            pCard.style.animation = 'none';
             pCard.style.transition = 'none';
             pCard.style.transform = 'translateX(0px) translateY(0px) rotate(0deg)';
             pCard.style.opacity = '1';
-            pCard.classList.remove('parchment-enter');
             void pCard.offsetWidth;
             pCard.classList.add('parchment-enter');
 
@@ -1270,7 +1273,7 @@
         }
 
         function fadeOutParchment() {
-            if (isParchmentClosing) return;
+            if (!isParchmentOpen || isParchmentClosing) return;
             isParchmentClosing = true;
             clearParchmentTimers();
 
@@ -1278,16 +1281,17 @@
             modal.style.opacity = '0';
 
             parchmentFadeTimer = setTimeout(() => {
-                modal.classList.add('hidden');
-                modal.style.display = '';
+                modal.style.display = 'none';
                 modal.style.opacity = '1';
+                isParchmentOpen = false;
+                isParchmentClosing = false;
                 isAnimating = false;
                 advanceCharacterTurn();
             }, 500);
         }
 
         function dismissParchmentBySwipe(direction) {
-            if (isParchmentClosing) return;
+            if (!isParchmentOpen || isParchmentClosing) return;
             isParchmentClosing = true;
             clearParchmentTimers();
 
@@ -1303,11 +1307,12 @@
             pCard.style.opacity = '0';
 
             setTimeout(() => {
-                modal.classList.add('hidden');
-                modal.style.display = '';
+                modal.style.display = 'none';
                 modal.style.opacity = '1';
                 pCard.style.transform = 'translateX(0px) translateY(0px) rotate(0deg)';
                 pCard.style.opacity = '1';
+                isParchmentOpen = false;
+                isParchmentClosing = false;
                 isAnimating = false;
                 advanceCharacterTurn();
             }, 260);
@@ -1322,7 +1327,9 @@
             let dragging = false;
 
             const onStart = (x) => {
-                if (modal.classList.contains('hidden') || isParchmentClosing) return;
+                if (!isParchmentOpen || isParchmentClosing) return;
+                // 모달이 열린 직후 450ms 동안은 이전 카드 스와이프 잔여 터치를 무시
+                if (Date.now() - parchmentOpenedAt < 450) return;
                 clearParchmentTimers();
                 dragging = true;
                 startX = x;
@@ -1333,15 +1340,15 @@
             };
 
             const onMove = (x) => {
-                if (!dragging || isParchmentClosing) return;
+                if (!dragging || !isParchmentOpen || isParchmentClosing) return;
                 currentX = x - startX;
                 pCard.style.transform = `translateX(${currentX}px) translateY(${Math.abs(currentX) * 0.08}px) rotate(${currentX * 0.07}deg)`;
             };
 
             const onEnd = () => {
-                if (!dragging || isParchmentClosing) return;
+                if (!dragging || !isParchmentOpen || isParchmentClosing) return;
                 dragging = false;
-                if (Math.abs(currentX) > 45) {
+                if (Math.abs(currentX) > 55) {
                     dismissParchmentBySwipe(currentX < 0 ? 'left' : 'right');
                 } else {
                     pCard.style.transition = 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)';
@@ -1354,7 +1361,7 @@
 
             modal.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX), { passive: true });
             modal.addEventListener('touchmove', (e) => {
-                if (dragging) e.preventDefault();
+                if (dragging && e.cancelable) e.preventDefault();
                 onMove(e.touches[0].clientX);
             }, { passive: false });
             modal.addEventListener('touchend', onEnd);
@@ -1485,7 +1492,7 @@
             }
 
             const parchmentModal = document.getElementById('parchment-modal');
-            if (!parchmentModal.classList.contains('hidden')) {
+            if (isParchmentOpen) {
                 if (e.key === 'ArrowLeft') dismissParchmentBySwipe('left');
                 else if (e.key === 'ArrowRight') dismissParchmentBySwipe('right');
                 else if (e.key === 'Escape' || e.key === ' ') fadeOutParchment();
